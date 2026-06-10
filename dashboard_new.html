@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Admin Dashboard - Google Sheets</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body class="bg-gray-100">
+
+<div class="container mt-5">
+  <h2 class="text-center text-3xl font-bold text-blue-600 mb-5">Admin Dashboard by sipheng</h2>
+  
+  <div id="status-message" class="alert alert-info mb-4 d-none" role="alert"></div>
+  
+  <!-- Google Sheet Configuration Card -->
+  <div class="row mb-4">
+    <div class="col-md-12">
+      <div class="card shadow-lg p-4 bg-light border-primary">
+        <h5 class="font-semibold mb-3 text-primary">📊 Connect Google Sheet</h5>
+        <div class="form-group mb-3">
+          <label for="sheet-url" class="form-label"><strong>Paste Google Sheet URL:</strong></label>
+          <input type="text" class="form-control form-control-lg" id="sheet-url" 
+                 placeholder="https://docs.google.com/spreadsheets/d/YOUR_SHEET_ID/edit">
+        </div>
+        <button class="btn btn-primary btn-lg" onclick="loadGoogleSheet()">📥 Load Student Data</button>
+        <hr>
+        <small class="text-muted d-block">
+          <strong>📋 How to set up:</strong><br>
+          ✓ Open your Google Sheet<br>
+          ✓ Click Share (top right) → Change to "Anyone with the link"<br>
+          ✓ Copy the URL and paste it above<br>
+          ✓ Your sheet columns should be: <code>Name</code>, <code>Branch</code>, <code>Email</code>, <code>Phone</code>, <code>Date</code>
+        </small>
+      </div>
+    </div>
+  </div>
+  
+  <!-- Stats Cards -->
+  <div class="row mb-4">
+    <div class="col-md-3">
+      <div class="card shadow-lg p-3 text-center">
+        <h5 class="text-lg font-semibold">Total Students</h5>
+        <p id="total-count" class="text-2xl text-blue-600 font-bold">0</p>
+      </div>
+    </div>
+    <div class="col-md-3">
+      <div class="card shadow-lg p-3 text-center">
+        <h5 class="text-lg font-semibold">English Branch</h5>
+        <p id="english-count" class="text-2xl text-green-600 font-bold">0</p>
+      </div>
+    </div>
+    <div class="col-md-3">
+      <div class="card shadow-lg p-3 text-center">
+        <h5 class="text-lg font-semibold">Korean Branch</h5>
+        <p id="korean-count" class="text-2xl text-pink-600 font-bold">0</p>
+      </div>
+    </div>
+    <div class="col-md-3">
+      <div class="card shadow-lg p-3 text-center">
+        <h5 class="text-lg font-semibold">IT Branch</h5>
+        <p id="it-count" class="text-2xl text-purple-600 font-bold">0</p>
+      </div>
+    </div>
+  </div>
+  
+  <!-- Students Table -->
+  <div class="row mb-4">
+    <div class="col-md-12">
+      <div class="card shadow-lg p-3">
+        <h5 class="text-center font-semibold mb-3">📋 Students List</h5>
+        <div id="loading" class="text-center mb-3">
+          <div class="spinner-border text-primary" role="status">
+            <span class="visually-hidden">Loading...</span>
+          </div>
+          <p>Loading students...</p>
+        </div>
+        <table id="students-table" class="table table-striped table-hover d-none">
+          <thead class="table-primary">
+            <tr>
+              <th>Name</th>
+              <th>Branch</th>
+              <th>Phone</th>
+              <th>Email</th>
+              <th>Registration Date</th>
+            </tr>
+          </thead>
+          <tbody id="students-tbody">
+          </tbody>
+        </table>
+        <p id="no-data" class="text-center text-muted py-5 d-none">
+          <strong>No student data loaded yet.</strong><br>
+          Configure your Google Sheet above to get started.
+        </p>
+      </div>
+    </div>
+  </div>
+  
+  <!-- Charts Section -->
+  <div class="row">
+    <div class="col-md-6">
+      <div class="card shadow-lg p-3">
+        <h5 class="text-center font-semibold mb-3">📊 Students by Branch</h5>
+        <canvas id="branchChart"></canvas>
+      </div>
+    </div>
+    <div class="col-md-6">
+      <div class="card shadow-lg p-3">
+        <h5 class="text-center font-semibold mb-3">📈 Registrations by Month</h5>
+        <canvas id="monthChart"></canvas>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+let studentsData = [];
+
+async function loadGoogleSheet() {
+  const sheetUrl = document.getElementById('sheet-url').value.trim();
+  if (!sheetUrl) {
+    showStatus('❌ Please enter a Google Sheet URL', 'warning');
+    return;
+  }
+
+  try {
+    showStatus('⏳ Loading data from Google Sheet...', 'info');
+    document.getElementById('loading').classList.remove('d-none');
+    document.getElementById('students-table').classList.add('d-none');
+    document.getElementById('no-data').classList.add('d-none');
+
+    // Extract sheet ID from URL
+    const sheetIdMatch = sheetUrl.match(/\/d\/([a-zA-Z0-9-_]+)/);
+    if (!sheetIdMatch) {
+      showStatus('❌ Invalid Google Sheet URL format', 'danger');
+      document.getElementById('loading').classList.add('d-none');
+      document.getElementById('no-data').classList.remove('d-none');
+      return;
+    }
+
+    const sheetId = sheetIdMatch[1];
+    const csvUrl = `https://docs.google.com/spreadsheets/d/${sheetId}/export?format=csv`;
+    
+    const response = await fetch(csvUrl);
+    if (!response.ok) {
+      throw new Error('Failed to fetch sheet. Make sure it is publicly shared (Share → Anyone with the link)');
+    }
+
+    const csv = await response.text();
+    studentsData = parseCSV(csv);
+
+    if (studentsData.length === 0) {
+      showStatus('⚠️ No student data found. Check your sheet format.', 'warning');
+      document.getElementById('loading').classList.add('d-none');
+      document.getElementById('no-data').classList.remove('d-none');
+      return;
+    }
+
+    updateDashboard();
+    showStatus(`✅ Successfully loaded ${studentsData.length} students from Google Sheet!`, 'success');
+    localStorage.setItem('googleSheetUrl', sheetUrl);
+  } catch (error) {
+    showStatus('❌ Error: ' + error.message, 'danger');
+    document.getElementById('loading').classList.add('d-none');
+    document.getElementById('no-data').classList.remove('d-none');
+  }
+}
+
+function parseCSV(csv) {
+  const lines = csv.trim().split('\n');
+  if (lines.length < 2) return [];
+
+  const data = [];
+  for (let i = 1; i < lines.length; i++) {
+    if (!lines[i].trim()) continue;
+    
+    const values = lines[i].split(',').map(v => v.trim());
+    if (values.length < 5 || !values[0]) continue;
+
+    data.push({
+      name: values[0],
+      branch: values[1],
+      email: values[2],
+      phone: values[3],
+      date: values[4]
+    });
+  }
+  return data;
+}
+
+function updateDashboard() {
+  if (studentsData.length === 0) return;
+
+  // Count by branch
+  const branchCounts = {};
+  studentsData.forEach(student => {
+    const branch = student.branch.toLowerCase().trim();
+    branchCounts[branch] = (branchCounts[branch] || 0) + 1;
+  });
+
+  document.getElementById('total-count').textContent = studentsData.length;
+  document.getElementById('english-count').textContent = branchCounts['english'] || 0;
+  document.getElementById('korean-count').textContent = branchCounts['korean'] || 0;
+  document.getElementById('it-count').textContent = branchCounts['it'] || 0;
+
+  // Populate table
+  const tbody = document.getElementById('students-tbody');
+  tbody.innerHTML = '';
+  studentsData.forEach(student => {
+    const row = `<tr>
+      <td><strong>${student.name}</strong></td>
+      <td><span class="badge bg-primary">${student.branch}</span></td>
+      <td>${student.email}</td>
+      <td>${student.phone}</td>
+      <td>${student.date}</td>
+    </tr>`;
+    tbody.innerHTML += row;
+  });
+
+  document.getElementById('loading').classList.add('d-none');
+  document.getElementById('students-table').classList.remove('d-none');
+  document.getElementById('no-data').classList.add('d-none');
+
+  updateCharts();
+}
+
+function updateCharts() {
+  const branchCounts = {};
+  studentsData.forEach(student => {
+    const branch = student.branch.trim();
+    branchCounts[branch] = (branchCounts[branch] || 0) + 1;
+  });
+
+  // Destroy existing charts if they exist
+  if (window.branchChartInstance) window.branchChartInstance.destroy();
+  if (window.monthChartInstance) window.monthChartInstance.destroy();
+
+  // Pie Chart - Students by Branch
+  const branchCtx = document.getElementById('branchChart');
+  window.branchChartInstance = new Chart(branchCtx, {
+    type: 'pie',
+    data: {
+      labels: Object.keys(branchCounts),
+      datasets: [{
+        data: Object.values(branchCounts),
+        backgroundColor: ['#3b82f6', '#ec4899', '#8b5cf6', '#22c55e', '#f59e0b', '#10b981']
+      }]
+    },
+    options: {
+      responsive: true,
+      plugins: {
+        legend: {
+          position: 'bottom'
+        }
+      }
+    }
+  });
+
+  // Bar Chart - Registrations by Month
+  const monthCounts = {};
+  studentsData.forEach(student => {
+    try {
+      const date = new Date(student.date);
+      const month = date.toLocaleDateString('en-US', { month: 'short', year: '2-digit' });
+      monthCounts[month] = (monthCounts[month] || 0) + 1;
+    } catch (e) {
+      // Skip invalid dates
+    }
+  });
+
+  const monthCtx = document.getElementById('monthChart');
+  window.monthChartInstance = new Chart(monthCtx, {
+    type: 'bar',
+    data: {
+      labels: Object.keys(monthCounts),
+      datasets: [{
+        label: 'New Registrations',
+        data: Object.values(monthCounts),
+        backgroundColor: '#3b82f6',
+        borderColor: '#1e40af',
+        borderWidth: 1
+      }]
+    },
+    options: {
+      responsive: true,
+      plugins: {
+        legend: {
+          display: true
+        }
+      },
+      scales: {
+        y: {
+          beginAtZero: true,
+          title: {
+            display: true,
+            text: 'Number of Students'
+          }
+        }
+      }
+    }
+  });
+}
+
+function showStatus(message, type) {
+  const statusEl = document.getElementById('status-message');
+  statusEl.textContent = message;
+  statusEl.className = `alert alert-${type} mb-4`;
+  statusEl.classList.remove('d-none');
+  
+  if (type === 'success') {
+    setTimeout(() => statusEl.classList.add('d-none'), 5000);
+  }
+}
+
+// Load saved URL on page load
+window.addEventListener('load', () => {
+  const savedUrl = localStorage.getItem('googleSheetUrl');
+  if (savedUrl) {
+    document.getElementById('sheet-url').value = savedUrl;
+    loadGoogleSheet();
+  } else {
+    document.getElementById('loading').classList.add('d-none');
+    document.getElementById('no-data').classList.remove('d-none');
+  }
+});
+
+// Save URL when user modifies it
+document.getElementById('sheet-url').addEventListener('change', () => {
+  localStorage.setItem('googleSheetUrl', document.getElementById('sheet-url').value);
+});
+</script>
+
+</body>
+</html>
